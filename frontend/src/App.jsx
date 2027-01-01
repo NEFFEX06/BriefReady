@@ -23,9 +23,10 @@ function createItemId(prefix) {
 
 export default function App() {
   const [apiStatus, setApiStatus] = useState("checking");
+  const [aiConfigured, setAiConfigured] = useState(false);
   const [requestText, setRequestText] = useState("");
   const [validationError, setValidationError] = useState("");
-  const [analysisNotice, setAnalysisNotice] = useState("");
+  const [analysisError, setAnalysisError] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState(null);
 
@@ -36,6 +37,7 @@ export default function App() {
       const result = await checkBackendHealth(controller.signal);
       if (result.aborted) return;
       setApiStatus(result.ok ? "online" : "offline");
+      setAiConfigured(Boolean(result.ok && result.data?.ai_configured));
     }
 
     verifyBackend();
@@ -47,15 +49,15 @@ export default function App() {
     if (validationError && nextValue.trim()) {
       setValidationError("");
     }
-    if (analysisNotice) {
-      setAnalysisNotice("");
+    if (analysisError) {
+      setAnalysisError("");
     }
   }
 
   function handleLoadDemoRequest() {
     setRequestText(DEMO_REQUEST_TEXT);
     setValidationError("");
-    setAnalysisNotice("");
+    setAnalysisError("");
   }
 
   function handleOpenDemoDashboard() {
@@ -63,7 +65,7 @@ export default function App() {
       setRequestText(DEMO_REQUEST_TEXT);
     }
     setValidationError("");
-    setAnalysisNotice("");
+    setAnalysisError("");
     setAnalysis(createDemoAnalysis());
   }
 
@@ -73,20 +75,26 @@ export default function App() {
       setValidationError(
         "Please paste a client project request before clicking Analyze Request."
       );
-      setAnalysisNotice("");
+      setAnalysisError("");
       return;
     }
 
     setValidationError("");
+    setAnalysisError("");
     setIsAnalyzing(true);
     try {
       const result = await analyzeProjectRequest(trimmed);
+      if (result.aborted) return;
+
       if (!result.ok) {
-        setAnalysisNotice(
+        setAnalysisError(
           result.error ||
-            "AI analysis is not connected yet. You can preview the interactive layout using demonstration data."
+            "Unable to analyze this request right now. Please try again."
         );
+        return;
       }
+
+      setAnalysis(result.data);
     } finally {
       setIsAnalyzing(false);
     }
@@ -95,7 +103,7 @@ export default function App() {
   function handleResetWorkspace() {
     setRequestText("");
     setValidationError("");
-    setAnalysisNotice("");
+    setAnalysisError("");
     setAnalysis(null);
   }
 
@@ -241,14 +249,16 @@ export default function App() {
               onLoadDemo={handleLoadDemoRequest}
               onOpenDemoDashboard={handleOpenDemoDashboard}
               validationError={validationError}
-              analysisNotice={analysisNotice}
+              analysisError={analysisError}
               isAnalyzing={isAnalyzing}
               hasResults={Boolean(analysis)}
               apiStatus={apiStatus}
+              aiConfigured={aiConfigured}
             />
 
             <AnalysisDashboard
               analysis={analysis}
+              isAnalyzing={isAnalyzing}
               hasCustomInput={hasCustomInput}
               onOpenDemo={handleOpenDemoDashboard}
               onReset={handleResetWorkspace}

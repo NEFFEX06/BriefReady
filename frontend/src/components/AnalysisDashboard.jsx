@@ -1,4 +1,11 @@
-import { AlertTriangle, FileText, RotateCcw, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileText,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
 import CopyButton from "./CopyButton.jsx";
 import RequirementSection from "./RequirementSection.jsx";
 import DeliverablesChecklist from "./DeliverablesChecklist.jsx";
@@ -17,6 +24,7 @@ const SECTION_LINKS = [
 
 export default function AnalysisDashboard({
   analysis,
+  isAnalyzing = false,
   hasCustomInput = false,
   onOpenDemo,
   onReset,
@@ -29,6 +37,26 @@ export default function AnalysisDashboard({
   onDeleteQuestion,
   onBriefFieldChange,
 }) {
+  if (isAnalyzing) {
+    return (
+      <div
+        role="status"
+        className="mt-8 rounded-2xl border border-indigo-200 bg-white p-8 text-center shadow-sm sm:p-12"
+      >
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+          <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
+        </div>
+        <h3 className="mt-4 text-lg font-semibold text-slate-900">
+          Analyzing client request with Gemini&hellip;
+        </h3>
+        <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
+          Extracting confirmed requirements, quoting unclear wording verbatim,
+          and flagging missing decisions without guessing.
+        </p>
+      </div>
+    );
+  }
+
   if (!analysis) {
     return (
       <div className="mt-8 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center sm:p-12">
@@ -39,9 +67,12 @@ export default function AnalysisDashboard({
           Your structured analysis dashboard will appear here
         </h3>
         <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500">
-          AI analysis is not connected yet. Want to explore every interactive
-          section right now &mdash; including editing brief fields, checking
-          deliverables, and copying sections?
+          Paste a client request above and click{" "}
+          <strong className="font-semibold text-slate-700">
+            Analyze Request
+          </strong>{" "}
+          to run Google Gemini analysis, or explore the layout with clearly
+          labeled demonstration data.
         </p>
         <div className="mt-6 flex justify-center">
           <button
@@ -91,7 +122,7 @@ export default function AnalysisDashboard({
 
   return (
     <div className="mt-8 space-y-6">
-      {analysis.isDemo && (
+      {analysis.isDemo ? (
         <div
           role="note"
           className="rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 shadow-sm"
@@ -115,8 +146,8 @@ export default function AnalysisDashboard({
                 {hasCustomInput && (
                   <p className="mt-1.5 rounded-lg border border-amber-300/80 bg-white/80 px-2.5 py-1.5 text-xs font-medium text-amber-900">
                     Your pasted text in the editor has been kept untouched and
-                    has not been analyzed yet. Live AI analysis will be
-                    connected in a future phase.
+                    has not been analyzed yet. Click Analyze Request to run
+                    Google Gemini analysis.
                   </p>
                 )}
               </div>
@@ -134,6 +165,46 @@ export default function AnalysisDashboard({
               </p>
               <p className="mt-1 text-xs leading-5 text-slate-700">
                 &ldquo;{analysis.sourceRequest}&rdquo;
+              </p>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div
+          role="note"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-5 py-4 shadow-sm"
+        >
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+            <div className="flex items-start gap-3">
+              <CheckCircle2
+                className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-sm font-semibold text-emerald-950">
+                  Live AI Analysis ({(analysis.provider || "gemini").toUpperCase()}
+                  {analysis.model ? ` · ${analysis.model}` : ""})
+                </p>
+                <p className="mt-0.5 text-xs leading-5 text-emerald-900/80">
+                  Generated from your submitted client request. Review every
+                  item and confirm deliverables directly with the client before
+                  starting work.
+                </p>
+              </div>
+            </div>
+
+            <span className="self-start rounded-full border border-emerald-300 bg-white px-3 py-1 text-xs font-semibold text-emerald-700 sm:shrink-0">
+              AI Result
+            </span>
+          </div>
+
+          {analysis.sourceRequest && (
+            <div className="mt-3 rounded-xl border border-emerald-200/80 bg-white/90 px-3.5 py-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                Original client request analyzed
+              </p>
+              <p className="mt-1 whitespace-pre-line text-xs leading-5 text-slate-700">
+                {analysis.sourceRequest}
               </p>
             </div>
           )}

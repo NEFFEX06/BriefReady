@@ -98,6 +98,8 @@ export function formatBriefSection(brief) {
 
 export function formatCompleteBrief({
   isDemo,
+  provider,
+  model,
   confirmedRequirements,
   unclearRequirements,
   missingDecisions,
@@ -109,7 +111,9 @@ export function formatCompleteBrief({
     "# BriefReady Project Brief",
     isDemo
       ? "> Demonstration Data — Not AI-Generated: Sample clothing brand e-commerce brief (not an analysis of a custom pasted request)."
-      : "",
+      : `> Generated with BriefReady AI (${(provider || "gemini").toUpperCase()}${
+          model ? ` / ${model}` : ""
+        }). Verify all items with the client before kickoff.`,
     "",
   ]
     .filter((line) => line !== "")

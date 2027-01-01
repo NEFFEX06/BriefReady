@@ -1,13 +1,9 @@
-"""Pydantic data models for the BriefReady API.
-
-Defines the health-check response contract and the core domain schemas
-that will be used once AI brief generation is implemented in a later phase.
-"""
+"""Pydantic data models for the BriefReady API."""
 
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class HealthResponse(BaseModel):
@@ -15,85 +11,126 @@ class HealthResponse(BaseModel):
 
     status: Literal["ok"] = "ok"
     service: str = "BriefReady API"
-    version: str = "0.1.0"
+    version: str = "0.2.0"
     environment: str = "development"
     ai_provider: Optional[str] = None
+    ai_model: Optional[str] = None
     ai_configured: bool = False
     timestamp: datetime
 
 
 class RequirementItem(BaseModel):
-    """A single extracted requirement entry from a client request."""
+    """A single extracted requirement, ambiguity, or missing decision."""
 
+    id: str = Field(
+        default="",
+        description="Short identifier assigned by the backend if omitted.",
+    )
     summary: str = Field(
         ...,
         description="Concise statement describing the requirement or open item.",
     )
     source_excerpt: Optional[str] = Field(
         default=None,
-        description="Direct quote from the client request supporting this item, if any.",
+        description="Exact verbatim quote from the original client request, if present.",
     )
     notes: Optional[str] = Field(
         default=None,
-        description="Clarification on why the item is confirmed, unclear, or missing.",
+        description="Brief explanation of why this item is confirmed, unclear, or missing.",
     )
 
 
 class ChecklistItem(BaseModel):
-    """A confirmation item that the client must review and verify."""
+    """A deliverable or confirmation item requiring client sign-off."""
 
     id: str = Field(..., description="Short unique identifier for the checklist item.")
-    category: Literal["confirmed", "unclear", "missing"] = Field(
-        ...,
-        description="Classification category for tracking client confirmation.",
+    category: str = Field(
+        default="General",
+        description="Logical category for the deliverable (e.g., Core Pages, Features).",
     )
-    item: str = Field(..., description="Actionable item requiring client sign-off.")
+    item: str = Field(..., description="Actionable deliverable requiring confirmation.")
     confirmed: bool = Field(
         default=False,
-        description="Defaults to False so assumptions are never marked confirmed.",
+        description="Always defaults to False so assumptions are never marked confirmed.",
+    )
+    notes: Optional[str] = Field(
+        default=None,
+        description="Clarification on what still needs to be confirmed with the client.",
+    )
+
+
+class ClarificationQuestion(BaseModel):
+    """A targeted follow-up question for the client."""
+
+    id: str = Field(default="", description="Short unique identifier for the question.")
+    category: str = Field(
+        default="General",
+        description="Short grouping label (e.g., Scope, Timeline & Budget, Payments).",
+    )
+    question: str = Field(
+        ...,
+        description="Clear, practical question to ask the client before starting work.",
     )
 
 
 class StructuredProjectBrief(BaseModel):
-    """Structured project brief assembled strictly from verified inputs."""
+    """Structured project brief with all missing fields explicitly marked 'Not specified'."""
 
-    title: str = Field(..., description="Working title for the project.")
-    overview: str = Field(..., description="High-level summary based on confirmed facts.")
-    goals: list[str] = Field(default_factory=list)
-    deliverables: list[str] = Field(default_factory=list)
-    constraints: list[str] = Field(default_factory=list)
-    timeline: Optional[str] = Field(
-        default=None,
-        description="Explicitly stated timeline, or None if not confirmed.",
-    )
-    budget: Optional[str] = Field(
-        default=None,
-        description="Explicitly stated budget, or None if not confirmed.",
-    )
+    overview: str = Field(default="Not specified")
+    objectives: str = Field(default="Not specified")
+    scope: str = Field(default="Not specified")
+    deliverables: str = Field(default="Not specified")
+    features: str = Field(default="Not specified")
+    constraints: str = Field(default="Not specified")
+    timeline: str = Field(default="Not specified")
+    responsibilities: str = Field(default="Not specified")
+    definition_of_done: str = Field(default="Not specified")
+
+
+class GeminiAnalysisPayload(BaseModel):
+    """Schema requested directly from Gemini structured JSON output."""
+
+    confirmed_requirements: list[RequirementItem] = Field(default_factory=list)
+    unclear_requirements: list[RequirementItem] = Field(default_factory=list)
+    missing_decisions: list[RequirementItem] = Field(default_factory=list)
+    deliverables_checklist: list[ChecklistItem] = Field(default_factory=list)
+    client_questions: list[ClarificationQuestion] = Field(default_factory=list)
+    structured_brief: StructuredProjectBrief
 
 
 class AnalyzeRequest(BaseModel):
-    """Input schema reserved for the upcoming client request analysis endpoint."""
+    """Input schema for POST /analyze."""
 
     client_request: str = Field(
         ...,
-        min_length=10,
-        max_length=20000,
+        min_length=1,
+        max_length=50000,
         description="Raw email, chat message, or notes from the client.",
     )
     project_context: Optional[str] = Field(
         default=None,
-        max_length=5000,
+        max_length=10000,
         description="Optional background context already confirmed with the client.",
     )
 
+    @field_validator("client_request")
+    @classmethod
+    def validate_non_whitespace(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("Client project request cannot be empty.")
+        return trimmed
+
 
 class AnalyzeResponse(BaseModel):
-    """Output schema reserved for structured BriefReady analysis results."""
+    """Output schema returned by POST /analyze."""
 
+    original_request: str
+    provider: str
+    model: str
     confirmed_requirements: list[RequirementItem] = Field(default_factory=list)
     unclear_requirements: list[RequirementItem] = Field(default_factory=list)
-    missing_requirements: list[RequirementItem] = Field(default_factory=list)
-    client_questions: list[str] = Field(default_factory=list)
+    missing_decisions: list[RequirementItem] = Field(default_factory=list)
+    deliverables_checklist: list[ChecklistItem] = Field(default_factory=list)
+    client_questions: list[ClarificationQuestion] = Field(default_factory=list)
     structured_brief: StructuredProjectBrief
-    confirmation_checklist: list[ChecklistItem] = Field(default_factory=list)

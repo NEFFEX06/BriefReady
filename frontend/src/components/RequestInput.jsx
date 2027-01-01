@@ -1,7 +1,7 @@
 import {
   AlertCircle,
   ArrowRight,
-  Info,
+  Loader2,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -15,10 +15,11 @@ export default function RequestInput({
   onLoadDemo,
   onOpenDemoDashboard,
   validationError,
-  analysisNotice,
+  analysisError,
   isAnalyzing,
   hasResults,
   apiStatus,
+  aiConfigured,
 }) {
   const charCount = value.length;
   const wordCount = value.trim() ? value.trim().split(/\s+/).length : 0;
@@ -48,7 +49,10 @@ export default function RequestInput({
           <button
             type="button"
             onClick={onClear}
-            disabled={!value && !hasResults && !validationError && !analysisNotice}
+            disabled={
+              isAnalyzing ||
+              (!value && !hasResults && !validationError && !analysisError)
+            }
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -88,22 +92,22 @@ export default function RequestInput({
         </div>
       )}
 
-      {analysisNotice && (
+      {analysisError && (
         <div
-          role="status"
-          className="mt-3 flex flex-col justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 sm:flex-row sm:items-center"
+          role="alert"
+          className="mt-3 flex flex-col justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 sm:flex-row sm:items-center"
         >
           <div className="flex items-start gap-2.5">
-            <Info
-              className="mt-0.5 h-4 w-4 shrink-0 text-blue-600"
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
               aria-hidden="true"
             />
             <div>
-              <p className="font-medium text-blue-900">
-                AI analysis backend not yet connected
+              <p className="font-medium text-rose-900">
+                Analysis could not be completed
               </p>
-              <p className="mt-0.5 text-xs leading-5 text-blue-800">
-                {analysisNotice}
+              <p className="mt-0.5 text-xs leading-5 text-rose-800">
+                {analysisError}
               </p>
             </div>
           </div>
@@ -111,7 +115,7 @@ export default function RequestInput({
           <button
             type="button"
             onClick={onOpenDemoDashboard}
-            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 shadow-sm transition hover:bg-blue-100/60"
+            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 shadow-sm transition hover:bg-rose-100/60"
           >
             View Clothing Brand Demo
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -136,21 +140,23 @@ export default function RequestInput({
           </span>
           <span className="text-slate-300">&bull;</span>
           <span>
-            Backend:{" "}
+            AI:{" "}
             <span
               className={
-                apiStatus === "online"
+                apiStatus === "online" && aiConfigured
                   ? "font-medium text-emerald-700"
                   : apiStatus === "checking"
                   ? "font-medium text-amber-700"
                   : "font-medium text-slate-600"
               }
             >
-              {apiStatus === "online"
-                ? "Health endpoint connected"
-                : apiStatus === "checking"
+              {apiStatus === "checking"
                 ? "Checking..."
-                : "Offline"}
+                : apiStatus !== "online"
+                ? "Backend offline"
+                : aiConfigured
+                ? "Gemini ready"
+                : "Not configured"}
             </span>
           </span>
         </div>
@@ -160,7 +166,8 @@ export default function RequestInput({
             <button
               type="button"
               onClick={onClear}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              disabled={isAnalyzing}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               Reset
@@ -171,10 +178,19 @@ export default function RequestInput({
             type="button"
             onClick={onAnalyze}
             disabled={isAnalyzing}
-            className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-70"
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            {isAnalyzing ? "Checking..." : "Analyze Request"}
+            {isAnalyzing ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Analyzing with Gemini...
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                Analyze Request
+              </>
+            )}
           </button>
         </div>
       </div>

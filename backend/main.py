@@ -2,18 +2,26 @@
 
 from datetime import datetime, timezone
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from ai_service import get_ai_provider_status
-from models import HealthResponse
+# Load backend/.env before importing local modules or reading settings,
+# regardless of the terminal's current working directory.
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=False)
 
-load_dotenv()
+from ai_service import (  # noqa: E402
+    AIServiceError,
+    analyze_client_request,
+    get_ai_provider_status,
+)
+from models import AnalyzeRequest, AnalyzeResponse, HealthResponse  # noqa: E402
 
 APP_NAME = "BriefReady API"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 APP_ENV = os.getenv("APP_ENV", "development").strip() or "development"
 
 
@@ -54,6 +62,7 @@ def read_root() -> dict[str, str]:
         "tagline": "Turn vague client requests into clear project requirements.",
         "docs": "/docs",
         "health": "/health",
+        "analyze": "/analyze",
     }
 
 
@@ -67,6 +76,19 @@ def health_check() -> HealthResponse:
         version=APP_VERSION,
         environment=APP_ENV,
         ai_provider=ai_status.provider,
+        ai_model=ai_status.model,
         ai_configured=ai_status.configured,
         timestamp=datetime.now(timezone.utc),
     )
+
+
+@app.post("/analyze", response_model=AnalyzeResponse, tags=["Analysis"])
+async def analyze_request(request: AnalyzeRequest) -> AnalyzeResponse:
+    """Analyze a client project request using the configured AI provider."""
+    try:
+        return await analyze_client_request(request)
+    except AIServiceError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.message,
+        ) from exc
