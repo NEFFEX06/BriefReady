@@ -1,0 +1,72 @@
+"""Entry point for the BriefReady FastAPI backend."""
+
+from datetime import datetime, timezone
+import os
+
+from dotenv import load_dotenv
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from ai_service import get_ai_provider_status
+from models import HealthResponse
+
+load_dotenv()
+
+APP_NAME = "BriefReady API"
+APP_VERSION = "0.1.0"
+APP_ENV = os.getenv("APP_ENV", "development").strip() or "development"
+
+
+def _parse_cors_origins(raw_origins: str) -> list[str]:
+    """Parse a comma-separated CORS_ORIGINS env var into a clean origin list."""
+    origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+    return origins or ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+cors_origins = _parse_cors_origins(
+    os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+)
+
+app = FastAPI(
+    title=APP_NAME,
+    version=APP_VERSION,
+    description=(
+        "Backend API for BriefReady — turn vague client requests into clear "
+        "project requirements."
+    ),
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
+
+@app.get("/", tags=["General"])
+def read_root() -> dict[str, str]:
+    """Basic service metadata endpoint."""
+    return {
+        "service": APP_NAME,
+        "version": APP_VERSION,
+        "tagline": "Turn vague client requests into clear project requirements.",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
+@app.get("/health", response_model=HealthResponse, tags=["Health"])
+def health_check() -> HealthResponse:
+    """Return service health and safe AI configuration metadata."""
+    ai_status = get_ai_provider_status()
+    return HealthResponse(
+        status="ok",
+        service=APP_NAME,
+        version=APP_VERSION,
+        environment=APP_ENV,
+        ai_provider=ai_status.provider,
+        ai_configured=ai_status.configured,
+        timestamp=datetime.now(timezone.utc),
+    )
