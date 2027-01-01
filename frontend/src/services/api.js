@@ -33,3 +33,23 @@ export async function checkBackendHealth(signal) {
     };
   }
 }
+
+/**
+ * Placeholder client method for the upcoming POST /api/analyze endpoint.
+ * Intentionally does NOT fabricate AI output or pretend the endpoint is live.
+ */
+export async function analyzeProjectRequest(clientRequest, signal) {
+  _unused(clientRequest, signal);
+  return {
+    ok: false,
+    notImplemented: true,
+    error:
+      "AI analysis is not connected yet. Once the backend LLM endpoint is enabled in Phase 3, clicking Analyze Request will process your text directly.",
+  };
+}
+
+function _unused() {
+  // Keeps parameter signatures ready for Phase 3 integration.
+}
+
+export { API_BASE_URL };
