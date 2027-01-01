@@ -21,7 +21,7 @@ from ai_service import (  # noqa: E402
 from models import AnalyzeRequest, AnalyzeResponse, HealthResponse  # noqa: E402
 
 APP_NAME = "BriefReady API"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 APP_ENV = os.getenv("APP_ENV", "development").strip() or "development"
 
 
@@ -77,6 +77,7 @@ def health_check() -> HealthResponse:
         environment=APP_ENV,
         ai_provider=ai_status.provider,
         ai_model=ai_status.model,
+        ai_timeout_seconds=ai_status.timeout_seconds,
         ai_configured=ai_status.configured,
         timestamp=datetime.now(timezone.utc),
     )

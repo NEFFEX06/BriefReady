@@ -30,8 +30,15 @@ from models import (
 from prompts import SYSTEM_PROMPT, build_analysis_prompt
 
 
+# Load backend/.env reliably regardless of terminal working directory or import order.
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH, override=False)
+
+DEFAULT_TIMEOUT_SECONDS = 45
+MIN_TIMEOUT_SECONDS = 5
+MAX_TIMEOUT_SECONDS = 180
+MIN_MEANINGFUL_CHARS = 15
+MIN_MEANINGFUL_WORDS = 3
 
 
 class AIServiceError(Exception):
@@ -84,25 +91,138 @@ class AIProviderStatus:
 
     provider: Optional[str]
     model: Optional[str]
+    timeout_seconds: int
     configured: bool
 
 
-def _read_config() -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """Read provider, model, and API key from environment variables."""
+def _read_timeout_seconds() -> int:
+    """Parse AI_TIMEOUT_SECONDS safely and clamp to a sensible range."""
+    raw = os.getenv("AI_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_TIMEOUT_SECONDS
+    try:
+        parsed = int(raw)
+    except ValueError:
+        return DEFAULT_TIMEOUT_SECONDS
+    return max(MIN_TIMEOUT_SECONDS, min(MAX_TIMEOUT_SECONDS, parsed))
+
+
+def _read_config() -> tuple[Optional[str], Optional[str], Optional[str], int]:
+    """Read provider, model, API key, and timeout from environment variables."""
     provider = os.getenv("AI_PROVIDER", "").strip().lower() or None
     model = os.getenv("AI_MODEL", "").strip() or None
     api_key = os.getenv("AI_API_KEY", "").strip() or None
-    return provider, model, api_key
+    timeout_seconds = _read_timeout_seconds()
+    return provider, model, api_key, timeout_seconds
 
 
 def get_ai_provider_status() -> AIProviderStatus:
     """Return provider configuration state without exposing any API key."""
-    provider, model, api_key = _read_config()
+    provider, model, api_key, timeout_seconds = _read_config()
     supported = provider == "gemini"
     return AIProviderStatus(
         provider=provider,
         model=model,
+        timeout_seconds=timeout_seconds,
         configured=bool(supported and model and api_key),
+    )
+
+
+def _is_too_short_request(text: str) -> bool:
+    """Return True when a request is too short to contain meaningful project scope."""
+    words = re.findall(r"\b\w+\b", text)
+    return len(text) < MIN_MEANINGFUL_CHARS or len(words) < MIN_MEANINGFUL_WORDS
+
+
+def _build_too_short_response(
+    original_request: str,
+    provider: Optional[str],
+    model: Optional[str],
+) -> AnalyzeResponse:
+    """Return an honest, non-fabricated response for ultra-short requests."""
+    notice = (
+        "This request is too short to identify reliable project requirements, "
+        "deliverables, scope boundaries, or constraints. Please include the project "
+        "type and goal, key pages or features, target users, timeline, and budget "
+        "expectations before requesting an estimate."
+    )
+    return AnalyzeResponse(
+        original_request=original_request,
+        provider=provider or "gemini",
+        model=model or "not-invoked",
+        request_quality="too_short",
+        insufficiency_notice=notice,
+        confirmed_requirements=[],
+        confirmed_deliverables=[],
+        requested_features=[],
+        deadlines_and_constraints=[],
+        responsibilities_mentioned=[],
+        technical_requirements=[],
+        unclear_requirements=[
+            RequirementItem(
+                id="unc-1",
+                summary="Insufficient project detail provided",
+                source_excerpt=original_request,
+                notes="The message does not describe concrete scope, features, or goals.",
+            )
+        ],
+        missing_decisions=[
+            RequirementItem(
+                id="miss-1",
+                summary="Project goal and target audience",
+                notes="Not specified in the submitted message.",
+            ),
+            RequirementItem(
+                id="miss-2",
+                summary="Required pages, deliverables, and core features",
+                notes="Not specified in the submitted message.",
+            ),
+            RequirementItem(
+                id="miss-3",
+                summary="Timeline, deadlines, and budget range",
+                notes="Not specified in the submitted message.",
+            ),
+            RequirementItem(
+                id="miss-4",
+                summary="Technical requirements and responsibilities",
+                notes="Not specified in the submitted message.",
+            ),
+        ],
+        potential_contradictions=[],
+        deliverables_checklist=[],
+        client_questions=[
+            ClarificationQuestion(
+                id="q-1",
+                category="Scope",
+                question="What kind of project are you building, and what problem should it solve for your users?",
+            ),
+            ClarificationQuestion(
+                id="q-2",
+                category="Deliverables",
+                question="Which specific pages, features, or deliverables do you expect in the initial version?",
+            ),
+            ClarificationQuestion(
+                id="q-3",
+                category="Timeline & Budget",
+                question="Do you have a target launch date or budget range in mind?",
+            ),
+            ClarificationQuestion(
+                id="q-4",
+                category="Responsibilities",
+                question="Will you be providing content, branding, and designs, or should those be included in scope?",
+            ),
+        ],
+        structured_brief=StructuredProjectBrief(
+            overview="Not specified",
+            objectives="Not specified",
+            scope="Not specified",
+            deliverables="Not specified",
+            features="Not specified",
+            constraints="Not specified",
+            timeline="Not specified",
+            responsibilities="Not specified",
+            definition_of_done="Not specified",
+        ),
     )
 
 
@@ -243,18 +363,45 @@ def _build_validated_response(
         definition_of_done=_normalize_brief_field(payload.structured_brief.definition_of_done),
     )
 
+    insufficiency_notice = (payload.insufficiency_notice or "").strip() or None
+    if payload.request_quality == "vague" and not insufficiency_notice:
+        insufficiency_notice = (
+            "This request is vague and lacks concrete scope, deliverables, timeline, "
+            "or decision-making details. Confirm the missing items before quoting."
+        )
+
     return AnalyzeResponse(
         original_request=original_request,
         provider=provider,
         model=model,
+        request_quality=payload.request_quality,
+        insufficiency_notice=insufficiency_notice,
         confirmed_requirements=_sanitize_requirements(
             payload.confirmed_requirements, "conf", original_request, allow_quotes=True
+        ),
+        confirmed_deliverables=_sanitize_requirements(
+            payload.confirmed_deliverables, "cdel", original_request, allow_quotes=True
+        ),
+        requested_features=_sanitize_requirements(
+            payload.requested_features, "feat", original_request, allow_quotes=True
+        ),
+        deadlines_and_constraints=_sanitize_requirements(
+            payload.deadlines_and_constraints, "con", original_request, allow_quotes=True
+        ),
+        responsibilities_mentioned=_sanitize_requirements(
+            payload.responsibilities_mentioned, "resp", original_request, allow_quotes=True
+        ),
+        technical_requirements=_sanitize_requirements(
+            payload.technical_requirements, "tech", original_request, allow_quotes=True
         ),
         unclear_requirements=_sanitize_requirements(
             payload.unclear_requirements, "unc", original_request, allow_quotes=True
         ),
         missing_decisions=_sanitize_requirements(
             payload.missing_decisions, "miss", original_request, allow_quotes=False
+        ),
+        potential_contradictions=_sanitize_requirements(
+            payload.potential_contradictions, "contra", original_request, allow_quotes=True
         ),
         deliverables_checklist=_sanitize_deliverables(payload.deliverables_checklist),
         client_questions=_sanitize_questions(payload.client_questions),
@@ -306,7 +453,11 @@ def _translate_api_error(exc: Exception) -> AIServiceError:
 
 async def analyze_client_request(request: AnalyzeRequest) -> AnalyzeResponse:
     """Analyze a client project request using Google Gemini structured output."""
-    provider, model, api_key = _read_config()
+    provider, model, api_key, timeout_seconds = _read_config()
+
+    # Handle very short requests honestly without fabricating scope or wasting API quota.
+    if _is_too_short_request(request.client_request):
+        return _build_too_short_response(request.client_request, provider, model)
 
     if not api_key:
         raise AIConfigurationError(
@@ -318,7 +469,7 @@ async def analyze_client_request(request: AnalyzeRequest) -> AnalyzeResponse:
         )
     if provider != "gemini":
         raise AIConfigurationError(
-            f"Unsupported AI_PROVIDER '{provider}'. Phase 3 currently supports AI_PROVIDER=gemini."
+            f"Unsupported AI_PROVIDER '{provider}'. Currently supported provider: gemini."
         )
     if not model:
         raise AIConfigurationError(
@@ -331,7 +482,10 @@ async def analyze_client_request(request: AnalyzeRequest) -> AnalyzeResponse:
     )
 
     try:
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(
+            api_key=api_key,
+            http_options=genai_types.HttpOptions(timeout=timeout_seconds * 1000),
+        )
         response = await client.aio.models.generate_content(
             model=model,
             contents=user_prompt,

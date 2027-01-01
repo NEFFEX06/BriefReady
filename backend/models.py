@@ -11,16 +11,17 @@ class HealthResponse(BaseModel):
 
     status: Literal["ok"] = "ok"
     service: str = "BriefReady API"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     environment: str = "development"
     ai_provider: Optional[str] = None
     ai_model: Optional[str] = None
+    ai_timeout_seconds: int = 45
     ai_configured: bool = False
     timestamp: datetime
 
 
 class RequirementItem(BaseModel):
-    """A single extracted requirement, ambiguity, or missing decision."""
+    """A single extracted requirement, constraint, ambiguity, contradiction, or gap."""
 
     id: str = Field(
         default="",
@@ -28,7 +29,7 @@ class RequirementItem(BaseModel):
     )
     summary: str = Field(
         ...,
-        description="Concise statement describing the requirement or open item.",
+        description="Concise statement describing the extracted item or open question.",
     )
     source_excerpt: Optional[str] = Field(
         default=None,
@@ -36,7 +37,7 @@ class RequirementItem(BaseModel):
     )
     notes: Optional[str] = Field(
         default=None,
-        description="Brief explanation of why this item is confirmed, unclear, or missing.",
+        description="Brief explanation of context, ambiguity, or why this needs clarification.",
     )
 
 
@@ -90,9 +91,29 @@ class StructuredProjectBrief(BaseModel):
 class GeminiAnalysisPayload(BaseModel):
     """Schema requested directly from Gemini structured JSON output."""
 
+    request_quality: Literal["sufficient", "vague"] = Field(
+        default="vague",
+        description=(
+            "'vague' if the request lacks concrete scope, deliverables, or key details; "
+            "'sufficient' if core project intent and main deliverables are reasonably clear."
+        ),
+    )
+    insufficiency_notice: Optional[str] = Field(
+        default=None,
+        description=(
+            "If request_quality is 'vague', clearly explain what critical information "
+            "is insufficient. Otherwise null."
+        ),
+    )
     confirmed_requirements: list[RequirementItem] = Field(default_factory=list)
+    confirmed_deliverables: list[RequirementItem] = Field(default_factory=list)
+    requested_features: list[RequirementItem] = Field(default_factory=list)
+    deadlines_and_constraints: list[RequirementItem] = Field(default_factory=list)
+    responsibilities_mentioned: list[RequirementItem] = Field(default_factory=list)
+    technical_requirements: list[RequirementItem] = Field(default_factory=list)
     unclear_requirements: list[RequirementItem] = Field(default_factory=list)
     missing_decisions: list[RequirementItem] = Field(default_factory=list)
+    potential_contradictions: list[RequirementItem] = Field(default_factory=list)
     deliverables_checklist: list[ChecklistItem] = Field(default_factory=list)
     client_questions: list[ClarificationQuestion] = Field(default_factory=list)
     structured_brief: StructuredProjectBrief
@@ -123,14 +144,27 @@ class AnalyzeRequest(BaseModel):
 
 
 class AnalyzeResponse(BaseModel):
-    """Output schema returned by POST /analyze."""
+    """Output schema returned by POST /analyze.
+
+    Preserves all existing Phase 3 fields while exposing detailed extracted
+    categories for features, deadlines, responsibilities, technical requirements,
+    contradictions, and request quality assessment.
+    """
 
     original_request: str
     provider: str
     model: str
+    request_quality: Literal["sufficient", "vague", "too_short"] = "sufficient"
+    insufficiency_notice: Optional[str] = None
     confirmed_requirements: list[RequirementItem] = Field(default_factory=list)
+    confirmed_deliverables: list[RequirementItem] = Field(default_factory=list)
+    requested_features: list[RequirementItem] = Field(default_factory=list)
+    deadlines_and_constraints: list[RequirementItem] = Field(default_factory=list)
+    responsibilities_mentioned: list[RequirementItem] = Field(default_factory=list)
+    technical_requirements: list[RequirementItem] = Field(default_factory=list)
     unclear_requirements: list[RequirementItem] = Field(default_factory=list)
     missing_decisions: list[RequirementItem] = Field(default_factory=list)
+    potential_contradictions: list[RequirementItem] = Field(default_factory=list)
     deliverables_checklist: list[ChecklistItem] = Field(default_factory=list)
     client_questions: list[ClarificationQuestion] = Field(default_factory=list)
     structured_brief: StructuredProjectBrief
